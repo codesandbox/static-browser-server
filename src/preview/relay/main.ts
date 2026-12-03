@@ -75,6 +75,34 @@ workerChannel.port1.onmessage = async (event) => {
 const workerUrl = new URL(__SERVICE_WORKER_BUNDLE_NAME, location.origin).href;
 
 /**
+ * A preview served below the root of the host passes its path as `?scope=`.
+ * Its worker then handles only that path, so previews can share one host.
+ * Without it, the worker handles the whole origin.
+ */
+const previewScope = new URLSearchParams(location.search).get("scope");
+
+/**
+ * Resolves once the worker is activated. Used instead of
+ * `navigator.serviceWorker.ready`, which only waits for a worker whose
+ * scope covers the relay page itself.
+ */
+function whenActivated(worker: ServiceWorker): Promise<void> {
+  return new Promise((resolve) => {
+    if (worker.state === "activated") {
+      resolve();
+      return;
+    }
+    const onStateChange = () => {
+      if (worker.state === "activated") {
+        worker.removeEventListener("statechange", onStateChange);
+        resolve();
+      }
+    };
+    worker.addEventListener("statechange", onStateChange);
+  });
+}
+
+/**
  * Establish a ping/pong messages between the client and the worker.
  * This prevent their communication from becoming idle, which causes
  * some browsers to terminate the worker after a period of inactivity.
@@ -110,7 +138,7 @@ async function getServiceWorker(): Promise<ServiceWorker | null> {
     const registration = await navigator.serviceWorker.register(
       __SERVICE_WORKER_BUNDLE_NAME,
       {
-        scope: "/",
+        scope: previewScope ?? "/",
       }
     );
     return getWorkerInstance(registration);
@@ -135,6 +163,13 @@ async function getServiceWorker(): Promise<ServiceWorker | null> {
       }
     })
   );
+
+  // The relay page lies outside a preview scope, so its controller says
+  // nothing about the preview's worker. Registering an existing scope
+  // again returns the existing registration.
+  if (previewScope) {
+    return registerWorker();
+  }
 
   // Get the existing Service Worker controller, if any.
   const { controller } = navigator.serviceWorker;
@@ -209,7 +244,11 @@ async function start() {
     console.error(error);
     return;
   });
-  await navigator.serviceWorker.ready;
+  if (previewScope && worker) {
+    await whenActivated(worker);
+  } else {
+    await navigator.serviceWorker.ready;
+  }
 
   invariant(worker, "Failed to retrieve the worker instance: worker not found");
   preventStaleTermination(worker);

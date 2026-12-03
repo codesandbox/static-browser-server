@@ -29,6 +29,65 @@ export function joinFilepath(filepath: string, addition: string): string {
   return normalizeFilepath(filepath + "/" + addition);
 }
 
+const ID_PLACEHOLDER = "{id}";
+const ENCODED_ID_PLACEHOLDER = /%7Bid%7D/gi;
+
+/**
+ * Returns the URL a preview with the given id is served at.
+ *
+ * By default the id is prefixed to the hostname (`<id>-<host>`), which
+ * gives every preview its own origin but needs wildcard DNS and TLS.
+ * If the base URL contains `{id}`, the id is put in its place instead,
+ * e.g. `https://preview.example.com/{id}/` serves every preview on one
+ * host, each under its own path.
+ */
+export function getPreviewUrl(baseUrl: string, id: string): string {
+  const template = baseUrl.replace(ENCODED_ID_PLACEHOLDER, ID_PLACEHOLDER);
+  if (template.includes(ID_PLACEHOLDER)) {
+    const previewUrl = new URL(template.split(ID_PLACEHOLDER).join(id));
+    if (!previewUrl.pathname.endsWith("/")) {
+      previewUrl.pathname += "/";
+    }
+    return previewUrl.toString();
+  }
+
+  const previewUrl = new URL(baseUrl);
+  previewUrl.hostname = id + "-" + previewUrl.hostname;
+  previewUrl.pathname = "/";
+  return previewUrl.toString();
+}
+
+/**
+ * Returns the URL of the relay page for a preview. The relay always lives
+ * at the root of the preview host; a preview below the root passes its
+ * path as the scope of its service worker.
+ */
+export function getRelayUrl(previewUrl: string): string {
+  const preview = new URL(previewUrl);
+  const relayUrl = new URL("/__csb_relay/", preview.origin);
+  if (preview.pathname !== "/") {
+    relayUrl.searchParams.set("scope", preview.pathname);
+  }
+  return relayUrl.toString();
+}
+
+/**
+ * Returns the file path a request of the preview asks for. A preview page
+ * sends all its subresource requests through its worker, so a request
+ * outside the preview path (e.g. `/styles.css`) keeps its full path.
+ */
+export function getRequestFilepath(
+  requestUrl: string,
+  previewUrl: string
+): string {
+  const previewPath = new URL(previewUrl).pathname;
+  const requestPath = new URL(requestUrl, previewUrl).pathname;
+  const filepath = requestPath.startsWith(previewPath)
+    ? requestPath.slice(previewPath.length)
+    : requestPath;
+  return normalizeFilepath(filepath);
+}
+
 export function getExtension(filepath: string): string {
   const parts = filepath.split(".");
   if (parts.length <= 1) {
@@ -40,7 +99,7 @@ export function getExtension(filepath: string): string {
 }
 
 export class PreviewController {
-  private baseUrl: URL;
+  private baseUrl: string;
   private indexFiles: string[];
   private getFileContent: GetFileContentFn;
   private initPromise: null | Promise<
@@ -48,7 +107,7 @@ export class PreviewController {
   > = null;
 
   constructor(options: IPreviewControllerOptions) {
-    this.baseUrl = new URL(options.baseUrl);
+    this.baseUrl = options.baseUrl;
     this.getFileContent = options.getFileContent;
     this.indexFiles = options.indexFiles ?? ["index.html", "index.html"];
   }
@@ -76,9 +135,7 @@ export class PreviewController {
 
     const [previewRoot, port] = await this.initPromise;
     try {
-      const filepath = normalizeFilepath(
-        new URL(request.url, previewRoot).pathname
-      );
+      const filepath = getRequestFilepath(request.url, previewRoot);
       let body: string | Uint8Array | null = null;
       const headers: Record<string, string> = {};
       try {
@@ -124,22 +181,14 @@ export class PreviewController {
     }
   }
 
-  private getRelayUrl(previewUrl: string): string {
-    const relayUrl = new URL(previewUrl);
-    relayUrl.pathname = "/__csb_relay/";
-    return relayUrl.toString();
-  }
-
   private async _initPreview(): Promise<
     [string, MessagePort, HTMLIFrameElement]
   > {
     const id = generateRandomId();
-    const previewUrl = new URL(this.baseUrl);
-    previewUrl.hostname = id + "-" + previewUrl.hostname;
-    previewUrl.pathname = "/";
-    const relayUrl = this.getRelayUrl(previewUrl.toString());
+    const previewUrl = getPreviewUrl(this.baseUrl, id);
+    const relayUrl = getRelayUrl(previewUrl);
     const iframe = document.createElement("iframe");
-    iframe.setAttribute("src", relayUrl.toString());
+    iframe.setAttribute("src", relayUrl);
     iframe.style.display = "none";
     document.body.appendChild(iframe);
     const channel = new MessageChannel();
@@ -156,7 +205,7 @@ export class PreviewController {
         ) {
           switch (evt.data.$type) {
             case "preview/ready":
-              resolve([previewUrl.toString(), port, iframe]);
+              resolve([previewUrl, port, iframe]);
               break;
             case "preview/request":
               this.handleWorkerRequest(evt.data);
@@ -189,7 +238,7 @@ export class PreviewController {
       const p = this.initPromise;
       p.then((val) => {
         val[1].close();
-        const url = this.getRelayUrl(val[0]);
+        const url = getRelayUrl(val[0]);
         const foundElements = document.body.querySelectorAll(`src="${url}"`);
         foundElements.forEach((el) => el.remove());
       });
