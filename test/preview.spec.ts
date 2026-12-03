@@ -59,6 +59,20 @@ test.describe("path mode ({id} in the base URL)", () => {
     await expect(frame.locator("h1")).toHaveText("Nested");
   });
 
+  test("serves root-relative subresources from the preview's files", async ({
+    page,
+  }) => {
+    const url = await startPreview(page, BASE_URL, {
+      "/index.html":
+        '<!DOCTYPE html><html><head><link rel="stylesheet" href="/css/site.css"></head>' +
+        "<body><h1>Index</h1></body></html>",
+      "/css/site.css": "h1 { color: rgb(255, 0, 0); }",
+    });
+
+    const frame = await mountPreview(page, url, "preview");
+    await expect(frame.locator("h1")).toHaveCSS("color", "rgb(255, 0, 0)");
+  });
+
   test("keeps previews that run at the same time apart", async ({ page }) => {
     const first = await startPreview(page, BASE_URL, {
       "/index.html": "<!DOCTYPE html><html><body><h1>First</h1></body></html>",

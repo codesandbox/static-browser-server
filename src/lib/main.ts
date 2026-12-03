@@ -71,7 +71,11 @@ export function getRelayUrl(previewUrl: string): string {
   return relayUrl.toString();
 }
 
-/** Returns the file path a request of the preview asks for. */
+/**
+ * Returns the file path a request of the preview asks for. A preview page
+ * sends all its subresource requests through its worker, so a request
+ * outside the preview path (e.g. `/styles.css`) keeps its full path.
+ */
 export function getRequestFilepath(
   requestUrl: string,
   previewUrl: string

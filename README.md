@@ -40,7 +40,7 @@ A preview is then served at `https://preview.example.com/<id>/`, and its service
 Compared with subdomains, this mode has two trade-offs:
 
 - All previews share one origin. A preview can reach other previews that are open in the same browser at the same time, and they share storage such as `localStorage`. Use this mode only when the previews one user sees don't need to be isolated from each other.
-- Root-relative URLs like `/styles.css` point outside the preview's path and are not served from the preview's files. Relative URLs like `styles.css` work.
+- Navigating to a root-relative URL, for example following a link to `/`, leaves the preview's path, so the server answers instead of the preview. Subresources are not affected: a preview's stylesheets, scripts, images and `fetch` requests go through its worker, so `/styles.css` is served from the preview's files.
 
 # Tests
 
