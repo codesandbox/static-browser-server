@@ -20,4 +20,32 @@ Test by visiting the following address, you should see some HTML.
 curl http://localhost:8080
 ```
 
-In production you need to put this service behind a wildcard DNS record so dynamic URLs can be generated, that is beyond the scope of this doc.
+In production you need to put this service behind a wildcard DNS record so dynamic URLs can be generated, that is beyond the scope of this doc. To run it on a single host without wildcards, see [Serving previews without wildcard DNS](#serving-previews-without-wildcard-dns).
+
+# Serving previews without wildcard DNS
+
+By default every preview gets its own subdomain. With the base URL `https://preview.example.com`, a preview is served at `https://<id>-preview.example.com/`, which needs a wildcard DNS record and a wildcard TLS certificate.
+
+If the base URL contains `{id}`, the id goes there instead, so all previews can share one host:
+
+```ts
+new PreviewController({
+  baseUrl: "https://preview.example.com/{id}/",
+  getFileContent,
+});
+```
+
+A preview is then served at `https://preview.example.com/<id>/`, and its service worker handles only that path. The server serves the files in `out/preview` as they are and needs no rewrite rules. Sandpack passes the `bundlerURL` of the static template on as `baseUrl`, so the same URL works there.
+
+Compared with subdomains, this mode has two trade-offs:
+
+- All previews share one origin. A preview can reach other previews that are open in the same browser at the same time, and they share storage such as `localStorage`. Use this mode only when the previews one user sees don't need to be isolated from each other.
+- Root-relative URLs like `/styles.css` point outside the preview's path and are not served from the preview's files. Relative URLs like `styles.css` work.
+
+# Tests
+
+```
+pnpm test
+```
+
+This builds the package and runs the browser tests in Chromium. Run `npx playwright install chromium` once before the first run.

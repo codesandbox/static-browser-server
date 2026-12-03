@@ -22,10 +22,12 @@
     "build:prod": "MINIFY=true && pnpm build",
     "start:demo": "pnpm build && node -r esbuild-register ./servers/demo-server.ts",
     "start:preview": "pnpm build && node -r esbuild-register ./servers/preview-server.ts",
+    "test": "pnpm build && playwright test",
     "prepack": "pnpm build"
   },
   "devDependencies": {
     "@fastify/static": "^6.9.0",
+    "@playwright/test": "^1.65.2",
     "@types/mime-db": "^1.43.1",
     "@types/mustache": "^4.2.2",
     "@types/node": "^18.14.1",

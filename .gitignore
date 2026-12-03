@@ -3,3 +3,6 @@ out
 .DS_Store
 *.log
 demo-build
+test-build
+test-results
+playwright-report
